@@ -1,10 +1,25 @@
 {
   "name": "cdp-forth",
-  "version": "0.0.0",
-  "private": true,
+  "version": "0.1.0",
   "type": "module",
+  "files": [
+    "bin",
+    "scripts",
+    "src",
+    "README.md",
+    "skills"
+  ],
+  "bin": {
+    "cdp-forth": "./bin/cdp-forth"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
   "scripts": {
+    "build": "bun run scripts/build.ts",
+    "cli": "bun run src/cli.ts",
     "guide": "bun run scripts/cdp-forth-helper.ts",
+    "prepublishOnly": "bun test",
     "test": "bun test"
   },
   "dependencies": {

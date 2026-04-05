@@ -7,13 +7,14 @@ The system is intentionally narrow:
 - It exposes a compact Forth-like runtime.
 - It is implemented in TypeScript.
 - It uses `puppeteer-core` for connection and transport.
-- It keeps protocol access explicit instead of hiding CDP behind a large object model.
+- It keeps protocol access explicit instead of hiding the Chrome DevTools Protocol behind a large object model.
 - It lets users define new words as their workflow becomes clearer.
+- It can attach to an existing Chrome browser with a remote debugging port available or launch a new browser session.
 
 ## Goals
 
 - Provide a minimal stack-based language for browser automation.
-- Make CDP operations composable for both humans and agents.
+- Make Chrome DevTools Protocol operations composable for both humans and agents.
 - Support direct interaction with pages, frames, workers, and tabs.
 - Capture browser sessions as screenshots and video streams.
 - Allow JS execution, assertions, and visual comparisons.
@@ -32,7 +33,7 @@ The first version is a small runtime with three layers:
 
 1. A Forth-style interpreter with a data stack, return stack, dictionary, and user-defined words.
 2. A typed host layer that parses stack values into richer domain types before issuing commands.
-3. A CDP adapter built on `puppeteer-core` and raw protocol sessions.
+3. A Chrome DevTools Protocol adapter built on `puppeteer-core` and raw protocol sessions.
 
 The host implementation should be TypeScript-first:
 
@@ -59,6 +60,7 @@ Use it when an agent needs to:
 
 - compose a CDP Forth program
 - interact with a browser through CDP Forth words
+- attach to an existing Chrome browser with a remote debugging port or launch a new session
 - inspect the available words and stack signatures
 - scaffold a new TypeScript word module
 - extend the dictionary or browser capabilities
@@ -82,6 +84,43 @@ bun run guide --template
 ```
 
 Those commands print the current language syntax, built-in words, and a starter module template.
+
+## CLI
+
+This package includes a CLI runner for CDP Forth programs.
+
+From the repo during development:
+
+```bash
+bun run src/cli.ts examples/hacker-news-latest.forth
+cat examples/hacker-news-latest.forth | bun run src/cli.ts
+bun run src/cli.ts --words
+```
+
+After linking it globally with Bun:
+
+```bash
+bun link
+cdp-forth examples/hacker-news-latest.forth
+cat examples/hacker-news-latest.forth | cdp-forth
+cdp-forth --words
+cdp-forth --guide
+cdp-forth --template
+```
+
+For a published package, Bun users can install it globally with:
+
+```bash
+bun add -g cdp-forth
+```
+
+This package is intended to be installed and executed with Bun. The CLI uses Bun-native runtime features and is not currently packaged as a Node-compatible bundled binary.
+
+The CLI is intended for both:
+
+- running a `.forth` file directly
+- reading a program from stdin with `cdp-forth < input.forth`
+- listing the current words with `cdp-forth --words`
 
 ## Core Concepts
 
@@ -166,17 +205,18 @@ Internally, words should be categorized as:
 - connecting to an existing browser websocket endpoint
 - obtaining underlying CDP sessions
 
-The design should still preserve raw CDP access.
+The design should still preserve raw Chrome DevTools Protocol access.
 
 Required connection modes:
 
+- connect to an existing Chrome browser with a remote debugging websocket endpoint or debugging port available
 - connect to existing Chrome / Chromium via websocket
 - launch a local browser process
 - attach to an existing target
 
 Required protocol capabilities:
 
-- send arbitrary CDP commands
+- send arbitrary Chrome DevTools Protocol commands
 - subscribe to protocol events
 - route events into named streams or logs
 - expose target/session lifecycle to the language
@@ -434,7 +474,7 @@ Examples:
 - `cdp.on`
 - `cdp.off`
 
-These are important. If the minimal dictionary is missing a capability, users must still be able to reach the raw protocol directly.
+These are important. If the minimal dictionary is missing a capability, users must still be able to reach the raw Chrome DevTools Protocol directly.
 
 ## Key Capability Areas
 
@@ -459,7 +499,7 @@ Video capture requirements:
 - surface output path / artifact id
 - expose frame timestamps when available
 
-The spec should not assume CDP alone solves all video capture details elegantly. The implementation may need a host-side recorder built on top of page frames or media stream APIs. The language only needs a consistent capture abstraction.
+The spec should not assume the Chrome DevTools Protocol alone solves all video capture details elegantly. The implementation may need a host-side recorder built on top of page frames or media stream APIs. The language only needs a consistent capture abstraction.
 
 ### 2. DOM Interaction
 

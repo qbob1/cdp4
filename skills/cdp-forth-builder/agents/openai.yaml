@@ -1,0 +1,4 @@
+interface:
+  display_name: "CDP Forth Builder"
+  short_description: "Compose and extend browser Forth programs"
+  default_prompt: "Use $cdp-forth-builder to compose a CDP Forth browser program or extend its word modules."

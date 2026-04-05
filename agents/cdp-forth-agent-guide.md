@@ -4,7 +4,7 @@ Use this guide when extending the CDP Forth runtime, adding words, or wiring bro
 
 ## Project intent
 
-CDP Forth is a minimal TypeScript interpreter for browser automation over CDP. The engine should stay small, explicit, and extensible. Avoid growing a hidden framework inside the runtime.
+CDP Forth is a minimal TypeScript interpreter for browser automation over the Chrome DevTools Protocol. It should be able to attach to an existing Chrome browser with a remote debugging port available or launch a new browser session. The engine should stay small, explicit, and extensible. Avoid growing a hidden framework inside the runtime.
 
 Read first:
 

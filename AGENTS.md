@@ -1,6 +1,6 @@
 # Agent Instructions
 
-This repository is building a small TypeScript Forth-like runtime over CDP.
+This repository is building a small TypeScript Forth-like runtime over the Chrome DevTools Protocol.
 
 Before making changes:
 

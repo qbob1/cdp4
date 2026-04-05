@@ -1,6 +1,6 @@
 # Forth Syntax And Extension
 
-Use this reference when you need to write a CDP Forth program quickly or extend the dictionary without reading the full implementation.
+Use this reference when you need to write a CDP Forth program quickly, interact with a browser through the Chrome DevTools Protocol, or extend the dictionary without reading the full implementation.
 
 ## Writing a program
 
@@ -29,6 +29,11 @@ browser.launch
 "document.title" js.eval
 browser.close
 ```
+
+This runtime is intended to support both:
+
+- attaching to an existing Chrome browser with a remote debugging port available
+- launching a new browser session
 
 ## Current useful words
 
@@ -110,10 +115,19 @@ Rules:
 Run:
 
 ```bash
+cdp-forth --guide
 bun run guide
 ```
 
 That prints the current syntax guide plus the built-in words directly from the runtime.
+
+Run:
+
+```bash
+cdp-forth --words
+```
+
+That prints the current dictionary as structured JSON.
 
 Inside a Forth program, run:
 
@@ -126,7 +140,32 @@ That pushes an array of word records with `name`, `description`, `input`, `outpu
 Run:
 
 ```bash
+cdp-forth --template
 bun run guide --template
 ```
 
 That prints a starter TypeScript word-module template.
+
+Run a file directly:
+
+```bash
+cdp-forth examples/hacker-news-latest.forth
+```
+
+Run from stdin:
+
+```bash
+cat examples/hacker-news-latest.forth | cdp-forth
+```
+
+Install the CLI globally on a Bun-based machine from the repo root:
+
+```bash
+bun link
+```
+
+After publishing, Bun users can install it globally with:
+
+```bash
+bun add -g cdp-forth
+```
