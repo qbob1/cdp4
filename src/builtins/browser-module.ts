@@ -41,8 +41,10 @@ function parseScreencastOptions(
   const everyNthFrame = value.everyNthFrame;
   const frameRate = value.frameRate;
   const format = value.format;
+  const height = value.height;
   const outputDir = value.outputDir;
   const outputPath = value.outputPath;
+  const width = value.width;
 
   return {
     everyNthFrame:
@@ -51,6 +53,10 @@ function parseScreencastOptions(
     format: format === "jpeg" || format === "png" ? format : undefined,
     outputDir: typeof outputDir === "string" ? outputDir : undefined,
     outputPath: typeof outputPath === "string" ? outputPath : undefined,
+    viewport:
+      typeof width === "number" && typeof height === "number"
+        ? { height, width }
+        : undefined,
   };
 }
 
@@ -64,10 +70,58 @@ function isScreencastOptionsRecord(
   return (
     "everyNthFrame" in value ||
     "format" in value ||
+    "height" in value ||
     "outputDir" in value ||
     "outputPath" in value ||
-    "frameRate" in value
+    "frameRate" in value ||
+    "width" in value
   );
+}
+
+function countTrailingNumbers(stack: readonly RuntimeValue[]): number {
+  let count = 0;
+  let index = stack.length - 1;
+
+  while (index >= 0 && typeof stack[index] === "number" && count < 3) {
+    count += 1;
+    index -= 1;
+  }
+
+  return count;
+}
+
+function parseTrailingScreencastArgs(
+  stack: readonly RuntimeValue[],
+  execCtx: { readonly currentWord: string | null; readonly pop: () => RuntimeValue },
+): ScreencastOptions | undefined {
+  const trailingNumbers = countTrailingNumbers(stack);
+  if (trailingNumbers === 0) {
+    return undefined;
+  }
+
+  const hasOutputPath =
+    stack.length > trailingNumbers &&
+    typeof stack[stack.length - trailingNumbers - 1] === "string";
+  const options: ScreencastOptions = {};
+  if (trailingNumbers === 3) {
+    options.frameRate = popNumber(execCtx as never);
+  }
+
+  if (trailingNumbers >= 2) {
+    const height = popNumber(execCtx as never);
+    const width = popNumber(execCtx as never);
+    options.viewport = { height, width };
+  }
+
+  if (trailingNumbers === 1) {
+    options.frameRate = popNumber(execCtx as never);
+  }
+
+  if (hasOutputPath) {
+    options.outputPath = popString(execCtx as never);
+  }
+
+  return options;
 }
 
 function parseScreencastInput(
@@ -85,6 +139,10 @@ function parseScreencastInput(
 
   if (isScreencastOptionsRecord(top)) {
     return parseScreencastOptions(popRecord(execCtx as never));
+  }
+
+  if (typeof top === "number") {
+    return parseTrailingScreencastArgs(stack, execCtx);
   }
 
   return undefined;
@@ -208,7 +266,8 @@ export const browserModule: WordModule = {
         stackEffect: { input: ["selector", "path?"], output: ["artifact"] },
       }),
       ctx.createWord({
-        description: "Start a CDP screencast and write frames to disk.",
+        description:
+          "Start a CDP screencast. Accepts a path string, an options record, or positional args: path? width? height? frameRate?.",
         async execute(execCtx) {
           const browser = requireBrowserServices(
             "capture.start-screencast",
@@ -221,7 +280,10 @@ export const browserModule: WordModule = {
           );
         },
         name: "capture.start-screencast",
-        stackEffect: { input: ["record-or-path?"], output: ["artifact"] },
+        stackEffect: {
+          input: ["record-or-path-or-path-width-height-frameRate?"],
+          output: ["artifact"],
+        },
       }),
       ctx.createWord({
         description: "Stop the active CDP screencast.",

@@ -7,14 +7,14 @@ async function main() {
   await mkdir(artifactsDir, { recursive: true });
 
   const source = await Bun.file(
-    path.join(import.meta.dir, "hacker-news-capture.forth"),
+    path.join(import.meta.dir, "hacker-news-capture.cdp4"),
   ).text();
 
   const interpreter = await createInterpreter([], {
     services: createPuppeteerHostServices(),
   });
 
-  const stack = await interpreter.execute(source, "hacker-news-capture.forth");
+  const stack = await interpreter.execute(source, "hacker-news-capture.cdp4");
   console.log(JSON.stringify(stack, null, 2));
 }
 

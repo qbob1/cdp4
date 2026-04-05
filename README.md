@@ -1,54 +1,61 @@
 # CDP Forth
 
-CDP Forth is a small, programmable layer over the Chrome DevTools Protocol for users and AI agents who want direct browser control without adopting a larger browser automation framework first.
+CDP Forth is a small TypeScript runtime for browser automation over Chrome DevTools Protocol concepts, with a compact stack-based language and a Bun-first CLI. It is aimed at users and agents who want to author short browser programs directly instead of adopting a larger automation framework first.
 
-The system is intentionally narrow:
+The runtime today provides:
 
-- It exposes a compact Forth-like runtime.
-- It is implemented in TypeScript.
-- It uses `puppeteer-core` for connection and transport.
-- It keeps protocol access explicit instead of hiding the Chrome DevTools Protocol behind a large object model.
-- It lets users define new words as their workflow becomes clearer.
-- It can attach to an existing Chrome browser with a remote debugging port available or launch a new browser session.
+- a Forth-like interpreter with stack words, math, logic, strings, and user-defined words
+- dynamic local TypeScript word-module loading
+- browser launch via `puppeteer-core`
+- page navigation with `page.goto`
+- JavaScript evaluation with `js.eval`
+- fixed waits with `page.wait`
+- page and element screenshots
+- screencast capture to encoded video with `capture.start-screencast` and `capture.stop-screencast`
+- CLI inspection through `cdp-forth --guide`, `cdp-forth --words`, and `cdp-forth --template`
 
-## Goals
+The runtime does not yet implement the larger CDP surface described later in older design notes such as target/session orchestration, DOM query words, assertions, or visual diffing. Treat the sections below labeled as future work as roadmap material, not active API.
 
-- Provide a minimal stack-based language for browser automation.
-- Make Chrome DevTools Protocol operations composable for both humans and agents.
-- Support direct interaction with pages, frames, workers, and tabs.
-- Capture browser sessions as screenshots and video streams.
-- Allow JS execution, assertions, and visual comparisons.
-- Preserve low-level access so advanced users can still reach raw CDP domains and commands.
+## Active capabilities
 
-## Non-goals
+The current runtime is built around three layers:
 
-- Replacing Playwright or full Puppeteer ergonomics.
-- Creating a large standard library up front.
-- Hiding protocol concepts such as targets, sessions, realms, and domains.
-- Solving distributed test orchestration in the first version.
+1. A Forth-style interpreter with a data stack, dictionary, and user-defined words.
+2. A typed host layer that parses runtime values into richer browser-facing inputs.
+3. A Puppeteer-backed browser service that handles launch, navigation, evaluation, screenshots, and screencasts.
 
-## Product Shape
+The current browser word surface is:
 
-The first version is a small runtime with three layers:
+- `browser.launch`
+- `browser.launch-with`
+- `browser.ready?`
+- `browser.close`
+- `page.goto`
+- `page.wait`
+- `js.eval`
+- `capture.screenshot`
+- `capture.element-shot`
+- `capture.start-screencast`
+- `capture.stop-screencast`
+- `words.list`
 
-1. A Forth-style interpreter with a data stack, return stack, dictionary, and user-defined words.
-2. A typed host layer that parses stack values into richer domain types before issuing commands.
-3. A Chrome DevTools Protocol adapter built on `puppeteer-core` and raw protocol sessions.
+`capture.start-screencast` currently supports:
 
-The host implementation should be TypeScript-first:
+- a string argument for `outputPath`
+- a record with `outputPath`, `outputDir`, `format`, `everyNthFrame`, `frameRate`, `width`, and `height`
+- positional args for common cases: `path? width? height? frameRate?`
 
-- runtime state and values should have explicit TypeScript domain types
-- word inputs should be parsed into refined types at the engine boundary
-- third-party word packs should be authored as TypeScript modules
-- the build should emit a small CLI and library surface
+Screencasts are encoded with `ffmpeg`. The runtime buffers frame images in memory during capture and pipes them into `ffmpeg` when `capture.stop-screencast` runs, so no frame directory is left behind.
 
-The runtime should feel closer to:
+## Design intent
 
-- "define a few words and drive the browser directly"
+This project is intentionally narrow:
 
-than to:
-
-- "adopt a complete testing framework and its lifecycle"
+- it exposes a small language surface
+- it keeps browser operations explicit
+- it prefers typed parsing at the host boundary
+- it uses TypeScript word modules instead of interpreter special cases
+- it should feel closer to "define a few words and drive the browser directly" than to "adopt a complete testing framework"
 
 ## Agent Skill
 
@@ -92,8 +99,8 @@ This package includes a CLI runner for CDP Forth programs.
 From the repo during development:
 
 ```bash
-bun run src/cli.ts examples/hacker-news-latest.forth
-cat examples/hacker-news-latest.forth | bun run src/cli.ts
+bun run src/cli.ts examples/hacker-news-latest.cdp4
+cat examples/hacker-news-latest.cdp4 | bun run src/cli.ts
 bun run src/cli.ts --words
 ```
 
@@ -101,8 +108,8 @@ After linking it globally with Bun:
 
 ```bash
 bun link
-cdp-forth examples/hacker-news-latest.forth
-cat examples/hacker-news-latest.forth | cdp-forth
+cdp-forth examples/hacker-news-latest.cdp4
+cat examples/hacker-news-latest.cdp4 | cdp-forth
 cdp-forth --words
 cdp-forth --guide
 cdp-forth --template
@@ -118,11 +125,11 @@ This package is intended to be installed and executed with Bun. The CLI uses Bun
 
 The CLI is intended for both:
 
-- running a `.forth` file directly
-- reading a program from stdin with `cdp-forth < input.forth`
+- running a `.cdp4` file directly
+- reading a program from stdin with `cdp-forth < input.cdp4`
 - listing the current words with `cdp-forth --words`
 
-## Core Concepts
+## Core concepts
 
 ### Runtime
 
@@ -134,50 +141,19 @@ The runtime executes tokens left to right.
 - Control flow can remain minimal in the first version.
 - Errors should report the current word, stack shape, and source span when possible.
 
-### State Model
+### State model
 
-State should be explicit and typed at the system boundary. The interpreter operates on runtime values, but browser-facing words must refine those values into domain objects before use.
+State is explicit at the system boundary. The interpreter operates on runtime values, while browser-facing words refine those values into typed host inputs before side effects occur.
 
-Proposed runtime state:
-
-- data stack
-- return stack
-- dictionary
-- current browser connection
-- target registry
-- session registry
-- handle registry
-- capture registry
-- assertion context
-
-### Value Model
-
-The stack should support a small number of first-class values:
+Current runtime values include:
 
 - numbers
 - strings
 - booleans
-- byte buffers
+- `null`
 - arrays
-- maps / records
-- browser references
-- DOM / remote object handles
-- image references
-- stream references
-
-Browser references should not be unstructured ids. They should be refined into types such as:
-
-- `BrowserRef`
-- `TargetRef`
-- `SessionRef`
-- `FrameRef`
-- `ExecutionContextRef`
-- `RemoteObjectRef`
-- `ElementRef`
-- `WorkerRef`
-- `CaptureRef`
-
-This keeps illegal states harder to construct and avoids scattered validation.
+- records
+- artifact records returned by screenshot and screencast words
 
 ## Execution Model
 
@@ -197,29 +173,18 @@ Internally, words should be categorized as:
 - capture words
 - user-defined composite words
 
-## Connection and Protocol
+## Current browser behavior
 
-`puppeteer-core` should be used for:
+`puppeteer-core` is used today for:
 
-- launching Chromium when needed
-- connecting to an existing browser websocket endpoint
-- obtaining underlying CDP sessions
+- launching a local Chrome or Chromium process
+- creating a page
+- navigating to a URL
+- evaluating JavaScript in the page
+- capturing screenshots
+- starting and stopping page screencasts through CDP
 
-The design should still preserve raw Chrome DevTools Protocol access.
-
-Required connection modes:
-
-- connect to an existing Chrome browser with a remote debugging websocket endpoint or debugging port available
-- connect to existing Chrome / Chromium via websocket
-- launch a local browser process
-- attach to an existing target
-
-Required protocol capabilities:
-
-- send arbitrary Chrome DevTools Protocol commands
-- subscribe to protocol events
-- route events into named streams or logs
-- expose target/session lifecycle to the language
+The runtime currently assumes a local launched browser session. Browser attach/connect flows and raw CDP escape-hatch words are future work.
 
 ## TypeScript Host Architecture
 
@@ -363,118 +328,62 @@ Examples:
 - `get`
 - `keys`
 
-### Browser Lifecycle Words
+### Browser lifecycle words
 
-Examples:
+Implemented:
 
 - `browser.launch`
-- `browser.connect`
+- `browser.launch-with`
+- `browser.ready?`
 - `browser.close`
-- `browser.version`
 
-### Target and Session Words
+### Navigation and page words
 
-Examples:
-
-- `targets`
-- `target.new-page`
-- `target.attach`
-- `target.activate`
-- `target.close`
-- `sessions`
-- `session.send`
-- `session.on`
-
-### Navigation and Page Words
-
-Examples:
+Implemented:
 
 - `page.goto`
-- `page.reload`
-- `page.url`
-- `page.title`
-- `page.content`
-- `page.back`
-- `page.forward`
+- `page.wait`
 
-### DOM Words
+### JavaScript execution words
 
-Examples:
-
-- `dom.query`
-- `dom.query-all`
-- `dom.closest`
-- `dom.text`
-- `dom.html`
-- `dom.attr`
-- `dom.prop`
-- `dom.click`
-- `dom.type`
-- `dom.focus`
-- `dom.blur`
-- `dom.scroll-into-view`
-- `dom.bounds`
-
-### JavaScript Execution Words
-
-Examples:
+Implemented:
 
 - `js.eval`
-- `js.call`
-- `js.await`
-- `js.handle`
-- `js.release`
 
-### Worker Words
+### Capture words
 
-Examples:
-
-- `workers`
-- `worker.attach`
-- `worker.eval`
-- `service-workers`
-
-### Capture Words
-
-Examples:
+Implemented:
 
 - `capture.screenshot`
 - `capture.element-shot`
-- `capture.start-video`
-- `capture.stop-video`
-- `capture.frames`
+- `capture.start-screencast`
+- `capture.stop-screencast`
 
-### Assertion Words
+`capture.start-screencast` supports:
 
-Examples:
+- `"clip.mp4" capture.start-screencast`
+- `"clip.mp4" 1280 720 capture.start-screencast`
+- `"clip.mp4" 1280 720 30 capture.start-screencast`
+- a record built through `js.eval`
 
-- `assert.true`
-- `assert.false`
-- `assert.eq`
-- `assert.contains`
-- `assert.visible`
-- `assert.hidden`
-- `assert.text`
-- `assert.attr`
+Not yet implemented:
 
-### Visual Comparison Words
-
-Examples:
-
-- `visual.baseline`
-- `visual.compare`
-- `visual.diff`
-- `visual.threshold`
+- browser connect/attach words
+- DOM query/action words
+- worker/session management words
+- assertion words
+- visual diff words
+- raw `cdp.send`
 
 ### Escape Hatch Words
 
-Examples:
+Planned, not yet implemented:
 
 - `cdp.send`
 - `cdp.on`
 - `cdp.off`
 
-These are important. If the minimal dictionary is missing a capability, users must still be able to reach the raw Chrome DevTools Protocol directly.
+Raw CDP escape-hatch words are still part of the design intent, but they are not available in the current runtime.
 
 ## Key Capability Areas
 
@@ -705,59 +614,51 @@ Each artifact should have:
 - originating target/session
 - timestamp
 
-## Initial Implementation Slices
+## Implementation status
 
-The project should be built in narrow vertical slices.
+Implemented slices:
 
-### Slice 1: TypeScript Runtime Skeleton
+### Slice 1: TypeScript runtime skeleton
 
-- TypeScript project setup
 - tokenizer
 - interpreter
 - dictionary
-- stack words
+- stack, math, logic, and string words
 - user-defined words
 
-### Slice 2: Dynamic Module Registration
+### Slice 2: Dynamic module registration
 
 - `WordModule` contract
 - dictionary registration API
 - local module discovery
-- startup-time registration validation
 - duplicate word conflict handling
 
-### Slice 3: Browser Connection
+### Slice 3: Browser page automation
 
 - `browser.launch`
-- `browser.connect`
-- `cdp.send`
-- target listing
-
-### Slice 4: Page and JS
-
+- `browser.launch-with`
+- `browser.ready?`
+- `browser.close`
 - `page.goto`
 - `js.eval`
-- `js.call`
-- simple handle management
+- `page.wait`
 
-### Slice 5: DOM
-
-- `dom.query`
-- `dom.click`
-- `dom.type`
-- `dom.text`
-- `assert.visible`
-
-### Slice 6: Capture
+### Slice 4: Capture
 
 - `capture.screenshot`
 - `capture.element-shot`
-- baseline artifact management
+- `capture.start-screencast`
+- `capture.stop-screencast`
+- `ffmpeg` video encoding on stop
 
-### Slice 7: Visual Diff
+Future slices:
 
-- `visual.compare`
-- `visual.diff`
+- browser connect/attach flows
+- raw `cdp.send`
+- DOM query and interaction words
+- assertions
+- visual diffing
+- broader target/session support
 - thresholds and result reporting
 
 ### Slice 8: Targets Beyond Pages
@@ -785,32 +686,30 @@ To keep the first implementation small:
 - make page automation the priority
 - keep the standard library tiny
 - support local dynamic word registration before building a larger plugin story
-- preserve `cdp.send` as the main escape hatch
+- add `cdp.send` later as the main low-level escape hatch
 - treat video as an abstraction with pluggable backend details
 - keep visual comparison artifact-based and deterministic
 - let users define higher-level words instead of baking them into the core
 
-## Example v1 Script
+## Example current script
 
 ```forth
 browser.launch
-"https://example.com" page.goto
-
-": cta \"a.more-information\" dom.query ;" eval
-
-cta
-dup assert.visible
-"More information" assert.text
-capture.element-shot
-"cta-baseline" visual.compare
+"about:blank" page.goto drop
+"document.body.innerHTML='<main><h1>Hello</h1><p>CDP Forth</p></main>'" js.eval drop
+"/abs/path/demo.mp4" 1280 720 30 capture.start-screencast drop
+2000 page.wait
+"/abs/path/demo.png" capture.screenshot drop
+capture.stop-screencast drop
+browser.close
 ```
 
-That script illustrates the intended shape:
+That script illustrates the current shape:
 
 - a tiny base language
-- typed browser words
-- user-defined composition
-- assertions and artifacts integrated into the same runtime
+- page control through a few browser words
+- JavaScript-driven rendering
+- screenshots and encoded video artifacts in the same runtime
 
 ## Next Spec Artifacts
 

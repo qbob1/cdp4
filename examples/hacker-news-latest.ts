@@ -3,7 +3,7 @@ import path from "node:path";
 import { createInterpreter, createPuppeteerHostServices } from "../src/index";
 
 async function main() {
-  const scriptPath = path.join(import.meta.dir, "hacker-news-latest.forth");
+  const scriptPath = path.join(import.meta.dir, "hacker-news-latest.cdp4");
   const source = await readFile(scriptPath, "utf8");
   const interpreter = await createInterpreter([], {
     services: createPuppeteerHostServices(),

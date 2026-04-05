@@ -90,6 +90,6 @@ export async function renderGuide() {
     lines.join("\n"),
     "",
     "## Next step",
-    "Read `skills/cdp-forth-builder/references/forth-syntax-and-extension.md` for a compact reference and `cdp-forth --template` for a module scaffold.",
+    "Prefer `.cdp4` for script files. Read `skills/cdp-forth-builder/references/forth-syntax-and-extension.md` for a compact reference and `cdp-forth --template` for a module scaffold.",
   ].join("\n");
 }

@@ -159,6 +159,30 @@ describe("Interpreter", () => {
     ]);
   });
 
+  test("supports positional screencast args for path, viewport, and frameRate", async () => {
+    const interpreter = await createInterpreter([], {
+      services: createFakeBrowserServices(),
+    });
+
+    const stack = await interpreter.execute(`
+      browser.launch
+      "clip.mp4" 1280 720 30 capture.start-screencast
+    `);
+
+    expect(stack).toEqual([
+      {
+        kind: "screencast",
+        options: {
+          frameRate: 30,
+          outputPath: "clip.mp4",
+          viewport: { height: 720, width: 1280 },
+        },
+        path: "/tmp/recording.mp4",
+        started: true,
+      },
+    ]);
+  });
+
   test("lists registered words with descriptions and stack args", async () => {
     const interpreter = await createInterpreter();
     const [words] = (await interpreter.execute("words.list")) as readonly [

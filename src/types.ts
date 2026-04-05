@@ -81,12 +81,18 @@ export type BrowserLaunchOptions = {
   readonly headless?: boolean;
 };
 
+export type ViewportSize = {
+  readonly height: number;
+  readonly width: number;
+};
+
 export type ScreencastOptions = {
   readonly everyNthFrame?: number;
   readonly format?: "jpeg" | "png";
   readonly outputDir?: string;
   readonly outputPath?: string;
   readonly frameRate?: number;
+  readonly viewport?: ViewportSize;
 };
 
 export type BrowserRuntime = {

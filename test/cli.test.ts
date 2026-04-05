@@ -7,10 +7,10 @@ describe("CLI", () => {
   });
 
   test("parses file mode", () => {
-    expect(parseCliArgs(["examples/hacker-news-latest.forth"])).toEqual({
+    expect(parseCliArgs(["examples/hacker-news-latest.cdp4"])).toEqual({
       kind: "run",
-      origin: "examples/hacker-news-latest.forth",
-      sourcePath: "examples/hacker-news-latest.forth",
+      origin: "examples/hacker-news-latest.cdp4",
+      sourcePath: "examples/hacker-news-latest.cdp4",
     });
   });
 

@@ -1,4 +1,6 @@
-import { access, mkdir, writeFile } from "node:fs/promises";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { access, mkdir } from "node:fs/promises";
 import path from "node:path";
 import { tmpdir } from "node:os";
 import puppeteer, {
@@ -7,6 +9,11 @@ import puppeteer, {
   type ElementHandle,
   type Page,
 } from "puppeteer-core";
+import {
+  createFfmpegScreencastArgs,
+  resolveScreencastFrameRate,
+  resolveScreencastOutputPath,
+} from "./screencast-encoder";
 import { ForthError } from "../errors";
 import type {
   BrowserLaunchOptions,
@@ -71,17 +78,32 @@ function requirePage(page: Page | null): Page {
   return page;
 }
 
+async function readStreamText(
+  stream: NodeJS.ReadableStream | null,
+): Promise<string> {
+  if (stream === null) {
+    return "";
+  }
+
+  const chunks: Buffer[] = [];
+  for await (const chunk of stream) {
+    chunks.push(typeof chunk === "string" ? Buffer.from(chunk) : Buffer.from(chunk));
+  }
+
+  return Buffer.concat(chunks).toString("utf8");
+}
+
 export class PuppeteerBrowserService implements BrowserRuntime {
   #browser: Browser | null = null;
   #page: Page | null = null;
   #screencast:
     | {
+        frames: Uint8Array[];
         format: "jpeg" | "png";
         frameCount: number;
         frameRate?: number;
         outputPath: string;
-        outputDir: string;
-        pendingWrites: Set<Promise<void>>;
+        pendingFrames: Set<Promise<void>>;
         session: CDPSession;
         startedAt: number;
       }
@@ -96,37 +118,47 @@ export class PuppeteerBrowserService implements BrowserRuntime {
       format,
       frameCount,
       frameRate,
-      outputDir,
       outputPath,
       startedAt,
+      frames,
     } = this.#screencast;
-    const elapsedSeconds = Math.max((Date.now() - startedAt) / 1000, 0.1);
-    const encodeFrameRate =
-      frameRate ?? Math.max(1, Math.round(frameCount / elapsedSeconds));
-    const ffmpeg = Bun.spawn(
-      [
-        "ffmpeg",
-        "-y",
-        "-framerate",
-        String(encodeFrameRate),
-        "-i",
-        path.join(outputDir, `frame-%05d.${format}`),
-        "-c:v",
-        "libx264",
-        "-pix_fmt",
-        "yuv420p",
+    if (frameCount === 0) {
+      throw new ForthError("No screencast frames were captured.");
+    }
+
+    const encodeFrameRate = resolveScreencastFrameRate({
+      frameCount,
+      frameRate,
+      startedAt,
+    });
+    await mkdir(path.dirname(outputPath), { recursive: true });
+    const ffmpeg = spawn(
+      "ffmpeg",
+      createFfmpegScreencastArgs({
+        format,
+        frameRate: encodeFrameRate,
         outputPath,
-      ],
+      }),
       {
-        cwd: outputDir,
-        stderr: "pipe",
-        stdout: "ignore",
+        stdio: ["pipe", "ignore", "pipe"],
       },
     );
+    const stderrPromise = readStreamText(ffmpeg.stderr);
+    const exitCodePromise = new Promise<number>((resolve, reject) => {
+      ffmpeg.once("error", reject);
+      ffmpeg.once("close", (code) => resolve(code ?? 1));
+    });
 
-    const exitCode = await ffmpeg.exited;
+    for (const frame of frames) {
+      if (!ffmpeg.stdin.write(frame)) {
+        await once(ffmpeg.stdin, "drain");
+      }
+    }
+
+    ffmpeg.stdin.end();
+
+    const [exitCode, stderr] = await Promise.all([exitCodePromise, stderrPromise]);
     if (exitCode !== 0) {
-      const stderr = await new Response(ffmpeg.stderr).text();
       throw new ForthError(
         `ffmpeg failed to encode screencast: ${stderr.trim() || `exit ${exitCode}`}`,
       );
@@ -135,7 +167,6 @@ export class PuppeteerBrowserService implements BrowserRuntime {
     return {
       frameCount,
       kind: "screencast",
-      outputDir,
       path: outputPath,
       stopped: true,
     };
@@ -201,42 +232,35 @@ export class PuppeteerBrowserService implements BrowserRuntime {
     }
 
     const page = requirePage(this.#page);
-    const outputDir =
-      options.outputDir ??
-      path.join(tmpdir(), `cdp-forth-screencast-${Date.now()}`);
-    await mkdir(outputDir, { recursive: true });
     const format = options.format ?? "png";
-    const outputPath =
-      options.outputPath ?? path.join(outputDir, "recording.mp4");
+    const outputPath = resolveScreencastOutputPath(options);
+    if (options.viewport !== undefined) {
+      await page.setViewport(options.viewport);
+    }
     const session = await page.createCDPSession();
     const screencast = {
+      frames: [] as Uint8Array[],
       format,
       frameCount: 0,
       frameRate: options.frameRate,
       outputPath,
-      outputDir,
-      pendingWrites: new Set<Promise<void>>(),
+      pendingFrames: new Set<Promise<void>>(),
       session,
       startedAt: Date.now(),
     };
 
     session.on("Page.screencastFrame", (event) => {
-      const frameIndex = screencast.frameCount + 1;
-      const framePath = path.join(
-        outputDir,
-        `frame-${String(frameIndex).padStart(5, "0")}.${format}`,
-      );
-      const pendingWrite = (async () => {
-        await writeFile(framePath, event.data, "base64");
-        screencast.frameCount = frameIndex;
+      const pendingFrame = (async () => {
+        screencast.frames.push(Buffer.from(event.data, "base64"));
+        screencast.frameCount += 1;
         await session.send("Page.screencastFrameAck", {
           sessionId: event.sessionId,
         });
       })();
 
-      screencast.pendingWrites.add(pendingWrite);
-      void pendingWrite.finally(() => {
-        screencast.pendingWrites.delete(pendingWrite);
+      screencast.pendingFrames.add(pendingFrame);
+      void pendingFrame.finally(() => {
+        screencast.pendingFrames.delete(pendingFrame);
       });
     });
 
@@ -249,8 +273,9 @@ export class PuppeteerBrowserService implements BrowserRuntime {
 
     return {
       kind: "screencast",
-      outputDir,
+      frameRate: options.frameRate,
       path: outputPath,
+      viewport: options.viewport ?? null,
       started: true,
     };
   }
@@ -263,9 +288,10 @@ export class PuppeteerBrowserService implements BrowserRuntime {
     const screencast = this.#screencast;
     await screencast.session.send("Page.stopScreencast");
     await Bun.sleep(150);
-    await Promise.all([...screencast.pendingWrites]);
+    await Promise.all([...screencast.pendingFrames]);
     await screencast.session.detach();
     const artifact = await this.#encodeScreencastVideo();
+    screencast.frames.length = 0;
     this.#screencast = null;
     return artifact;
   }
